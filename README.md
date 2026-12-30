@@ -73,6 +73,8 @@ Two details worth a look. The prompt changes with the clock (premarket, regular 
 5. Click the clock icon (**Triggers**) → **Add Trigger** → function `sendMarketBrief`, **Time-driven**, **Day timer**, and pick your hour.
 
 ## Keep your key out of the code
+See [SECURITY.md](SECURITY.md) for the full list. Private feed URLs can be stored as `"property:NAME"` so they never appear in the code.
+
 
 Never paste your API key or email into `MarketMonitor.js`. Keep them in Script Properties only, so the code stays safe to share.
 
