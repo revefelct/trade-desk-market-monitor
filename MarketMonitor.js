@@ -1,14 +1,61 @@
-// ================================
-// THE EDGE — PM-grade morning brief
-// Full production version
-// Single-recipient version
-// ================================
+// ==========================================
+// PM TRADE DESK MARKET MONITOR
+// A PM-grade morning brief, emailed from Google Apps Script.
+// ==========================================
 //
-// REQUIRED SCRIPT PROPERTIES
+// REQUIRED SCRIPT PROPERTIES (Project Settings > Script Properties)
 // ANTHROPIC_API_KEY  = <API Key>
 // PRIMARY_RECIPIENT  = <email>
 // OR
 // YOUR_EMAIL         = <email>
+//
+// MAKE IT YOURS: edit the SETTINGS block below. Everything you care about
+// (assets, topics, audience, your own assumptions, live data feeds) lives
+// there. The rest of the script turns it into the same email format.
+
+// ---------- SETTINGS: edit these ----------
+const SETTINGS = {
+  // Name shown in the email header and subject line
+  titleLine1: "PM Trade Desk",
+  titleLine2: "Market Monitor",
+
+  // Who the note is written for. This sets the tone and level of detail.
+  audience: "a hedge fund PM who already follows markets",
+
+  // The assets to cover, one line each, in this order.
+  // 'name' is the label. 'level' is the hint for what the model should report.
+  assets: [
+    { name: "S&P 500",   level: "[exact level or futures level]" },
+    { name: "Nasdaq",    level: "[exact level or futures level]" },
+    { name: "Dow Jones", level: "[exact level or futures level]" },
+    { name: "EUR/USD",   level: "[exact level]" },
+    { name: "WTI Crude", level: "$[price]" },
+    { name: "Gold",      level: "$[price]" }
+  ],
+
+  // What counts as news worth a bullet in the first section
+  newsFocus: "tariffs, sanctions, war escalation or de-escalation, energy supply, export controls, fiscal shock, central bank actions, elections if market-relevant",
+
+  // Events to prioritize in the look-ahead section
+  catalystFocus: "FOMC, ECB, BOJ, BOE meeting dates, CPI, PPI, NFP, retail sales, Treasury refunding and auctions, major policy deadlines, major earnings clusters, OPEC and central bank meetings, major presidential addresses if scheduled",
+
+  // How many days ahead the catalyst section looks
+  catalystDays: 21,
+
+  // YOUR assumptions, themes, positions or watchlist, one sentence per item.
+  // Example: "I am watching regional banks for credit stress."
+  myAssumptions: [],
+
+  // Extra instructions for the model. Example: "Always mention the 2s10s curve."
+  customInstructions: [],
+
+  // Your own live data feeds. Add URLs that return plain text, CSV or JSON
+  // (a price API, an RSS feed, a Google Sheet published as CSV). The script
+  // fetches each one and gives the text to the model as provided data.
+  // Example: [{ name: "My watchlist", url: "https://example.com/feed.csv" }]
+  dataFeeds: []
+};
+// ---------- END SETTINGS ----------
 
 const TIMEZONE = "America/Los_Angeles";
 const ET_TIMEZONE = "America/New_York";
@@ -46,7 +93,7 @@ function debugClaude() {
   Logger.log("=== BRIEF END ===");
 }
 
-function sendEdgeBrief() {
+function sendMarketBrief() {
   var cfg = getConfig();
   var now = new Date();
   var datePT = Utilities.formatDate(now, TIMEZONE, "EEEE, MMMM d, yyyy");
@@ -64,7 +111,7 @@ function sendEdgeBrief() {
 
   GmailApp.sendEmail(
     cfg.primary,
-    "☀️ The Edge — " + datePT,
+    "☀️ " + SETTINGS.titleLine1 + " " + SETTINGS.titleLine2 + " — " + datePT,
     "Open in HTML mode.",
     { htmlBody: html }
   );
@@ -136,7 +183,60 @@ function extractClaudeText(json) {
   return (text || "").trim();
 }
 
+function fetchDataFeeds() {
+  var feeds = SETTINGS.dataFeeds || [];
+  var out = [];
+  for (var i = 0; i < feeds.length; i++) {
+    try {
+      var r = UrlFetchApp.fetch(feeds[i].url, { muteHttpExceptions: true });
+      var c = r.getResponseCode();
+      if (c >= 200 && c < 300) {
+        out.push("DATA FEED \"" + feeds[i].name + "\":\n" + r.getContentText().substring(0, 4000));
+      } else {
+        Logger.log("Data feed " + feeds[i].name + " returned HTTP " + c);
+      }
+    } catch (err) {
+      Logger.log("Data feed " + feeds[i].name + " failed: " + err);
+    }
+  }
+  return out;
+}
+
+function personalBlock() {
+  var out = [];
+  var mine = SETTINGS.myAssumptions || [];
+  var extra = SETTINGS.customInstructions || [];
+  var feeds = fetchDataFeeds();
+  if (mine.length) {
+    out.push("", "READER'S ASSUMPTIONS AND INTERESTS (weight the note toward these):");
+    mine.forEach(function(x) { out.push("- " + x); });
+  }
+  if (extra.length) {
+    out.push("", "EXTRA INSTRUCTIONS:");
+    extra.forEach(function(x) { out.push("- " + x); });
+  }
+  if (feeds.length) {
+    out.push("", "PROVIDED DATA (treat as reliable; use it alongside web search):");
+    feeds.forEach(function(x) { out.push(x); });
+  }
+  return out;
+}
+
+function assetPromptLines() {
+  return SETTINGS.assets.map(function(a) {
+    return "- " + a.name + " · " + a.level + " · [exact % change] · [primary driver] · [technical or positioning detail]";
+  });
+}
+
 function promptBrief(dateET, timeET, sessionContext) {
+  return promptBriefHead(dateET, timeET, sessionContext)
+    .concat(assetPromptLines())
+    .concat(promptBriefTail(dateET))
+    .concat(personalBlock())
+    .join("\n");
+}
+
+function promptBriefHead(dateET, timeET, sessionContext) {
   return [
     "Today is " + dateET + ". The current U.S. Eastern time is " + timeET + ". Current session context: " + sessionContext + ".",
     "Search the web.",
@@ -153,14 +253,14 @@ function promptBrief(dateET, timeET, sessionContext) {
     "8. Include material headlines from after yesterday's close through now, plus overnight and premarket developments.",
     "",
     "AUDIENCE:",
-    "This is for a hedge fund PM who already follows markets. The note must add value beyond generic headlines.",
+    "This is for " + SETTINGS.audience + ". The note must add value beyond generic headlines.",
     "",
     "NON-NEGOTIABLE FORMATTING RULES:",
     "1. Every bullet is ONE asset, ONE story, or ONE event only.",
     "2. Every bullet must be complete on a single line.",
     "3. Use the separator ' · ' exactly.",
     "4. No markdown, no bold, no commentary outside the sections.",
-    "5. Use the relevant market window from yesterday's U.S. close through now for news and market moves, except UPCOMING CATALYSTS which should look ahead 21 calendar days.",
+    "5. Use the relevant market window from yesterday's U.S. close through now for news and market moves, except UPCOMING CATALYSTS which should look ahead " + SETTINGS.catalystDays + " calendar days.",
     "6. Do not use semicolons.",
     "7. Do not wrap a bullet onto a second line.",
     "8. Do not include source names or citations.",
@@ -182,26 +282,25 @@ function promptBrief(dateET, timeET, sessionContext) {
     "13. For commodities, distinguish spot move, curve move, inventory and supply signal, and geopolitical premium where relevant.",
     "",
     "[POLITICS & GEOPOLITICS]",
-    "Only market-moving items: tariffs, sanctions, war escalation or de-escalation, energy supply, export controls, fiscal shock, central bank actions, elections if market-relevant. One story per bullet.",
+    "Only market-moving items: " + SETTINGS.newsFocus + ". One story per bullet.",
     "Use after-close yesterday through now, including overnight and premarket developments if relevant.",
     "Format:",
     "- [label · what happened · technical market implication]",
     "Use 3 to 5 bullets.",
     "",
     "[MARKETS & COMMODITIES]",
-    "One asset per bullet. ALL SIX assets below are REQUIRED — do not omit any.",
+    "One asset per bullet. ALL " + SETTINGS.assets.length + " assets below are REQUIRED — do not omit any.",
     "For U.S. equity indexes before 9:30am ET, use futures or premarket setup instead of stale prior-close framing.",
     "For U.S. equity indexes during regular hours, use live same-day framing.",
     "For U.S. equity indexes after 4:00pm ET, use close plus after-hours framing when appropriate.",
     "Each line must include exact level or latest reliable indication, exact percent change, primary driver, and one technical or positioning detail.",
     "If using prior close as a reference, make that explicit.",
-    "You MUST include all six lines below in this exact order:",
-    "- S&P 500 · [exact level or futures level] · [exact % change] · [primary driver] · [technical or positioning detail]",
-    "- Nasdaq · [exact level or futures level] · [exact % change] · [primary driver] · [technical or positioning detail]",
-    "- Dow Jones · [exact level or futures level] · [exact % change] · [primary driver] · [technical or positioning detail]",
-    "- EUR/USD · [exact level] · [exact % change] · [primary driver] · [technical or positioning detail]",
-    "- WTI Crude · $[price] · [exact % change] · [primary driver] · [technical or positioning detail]",
-    "- Gold · $[price] · [exact % change] · [primary driver] · [technical or positioning detail]",
+    "You MUST include all " + SETTINGS.assets.length + " lines below in this exact order:"
+  ];
+}
+
+function promptBriefTail(dateET) {
+  return [
     "",
     "[TODAY'S CALENDAR]",
     "Scheduled events for today " + dateET + " only.",
@@ -213,8 +312,8 @@ function promptBrief(dateET, timeET, sessionContext) {
     "- All clear · no major catalysts today · low scheduled event risk",
     "",
     "[UPCOMING CATALYSTS]",
-    "Look ahead 21 calendar days from today. Include future events even if they are not today.",
-    "Prioritize FOMC, ECB, BOJ, BOE meeting dates, CPI, PPI, NFP, retail sales, Treasury refunding and auctions, major policy deadlines, major earnings clusters, OPEC and central bank meetings, major presidential addresses if scheduled, and other market-moving dated events.",
+    "Look ahead " + SETTINGS.catalystDays + " calendar days from today. Include future events even if they are not today.",
+    "Prioritize " + SETTINGS.catalystFocus + ", and other market-moving dated events.",
     "Include the exact scheduled date when known.",
     "List events in chronological order from nearest to furthest date.",
     "Format:",
@@ -232,21 +331,19 @@ function promptBrief(dateET, timeET, sessionContext) {
     "- Verdict: [write only 'Buying environment.' OR 'Be patient.']",
     "",
     "Return only those five sections in that order."
-  ].join("\n");
+  ];
 }
 
 function fallbackBrief() {
+  var assetRows = SETTINGS.assets.map(function(a) {
+    return "- " + a.name + " · unavailable · unavailable · data issue · no technical read";
+  }).join("\n");
   return [
     "[POLITICS & GEOPOLITICS]",
     "- Data issue · brief unavailable · rerun recommended before distribution",
     "",
     "[MARKETS & COMMODITIES]",
-    "- S&P 500 · unavailable · unavailable · data issue · no technical read",
-    "- Nasdaq · unavailable · unavailable · data issue · no technical read",
-    "- Dow Jones · unavailable · unavailable · data issue · no technical read",
-    "- EUR/USD · unavailable · unavailable · data issue · no technical read",
-    "- WTI Crude · unavailable · unavailable · data issue · no technical read",
-    "- Gold · unavailable · unavailable · data issue · no technical read",
+    "__ASSETS__",
     "",
     "[TODAY'S CALENDAR]",
     "- All clear · no major catalysts today · low scheduled event risk",
@@ -259,7 +356,7 @@ function fallbackBrief() {
     "- Opportunity: none · insufficient data",
     "- Risk: data quality issue · rerun before distribution",
     "- Verdict: Be patient."
-  ].join("\n");
+  ].join("\n").replace("__ASSETS__", assetRows);
 }
 
 function htmlEscape(str) {
@@ -625,7 +722,7 @@ function buildEmail(date, time, brief) {
   h += "<tr><td style='background:#0D0D0D;padding:22px 20px 18px;'>";
   h += "<table width='100%' cellpadding='0' cellspacing='0'><tr>";
   h += "<td style='vertical-align:bottom;'>";
-  h += "<div style='font-family:Georgia,serif;font-size:32px;font-weight:700;color:#FFFFFF;letter-spacing:-1px;line-height:1;'>The&nbsp;<span style='color:#E9A820;'>Edge</span></div>";
+  h += "<div style='font-family:Georgia,serif;font-size:24px;font-weight:700;color:#FFFFFF;letter-spacing:-0.5px;line-height:1.1;'>" + htmlEscape(SETTINGS.titleLine1) + " <span style='color:#E9A820;'>" + htmlEscape(SETTINGS.titleLine2) + "</span></div>";
   h += "<div style='margin-top:8px;font-family:Courier New,monospace;font-size:7px;letter-spacing:2px;color:#777777;word-break:break-word;'>";
   h += "<span style='color:#E9A820;'>DAILY BRIEF</span> &nbsp;·&nbsp; PM NOTE &nbsp;·&nbsp; 24HR + CALENDAR";
   h += "</div></td>";
@@ -678,7 +775,7 @@ function buildEmail(date, time, brief) {
   h += "<tr><td style='height:3px;background:#E9A820;'></td></tr>";
   h += "<tr><td style='background:#0D0D0D;padding:12px 20px;'>";
   h += "<table width='100%' cellpadding='0' cellspacing='0'><tr>";
-  h += "<td><span style='font-family:Courier New,monospace;font-size:8px;color:#B8B8B8;letter-spacing:1.5px;'>THE EDGE</span></td>";
+  h += "<td><span style='font-family:Courier New,monospace;font-size:8px;color:#B8B8B8;letter-spacing:1.5px;'>" + htmlEscape((SETTINGS.titleLine1 + " " + SETTINGS.titleLine2).toUpperCase()) + "</span></td>";
   h += "<td align='right'><span style='font-family:Courier New,monospace;font-size:8px;color:#8C8C8C;letter-spacing:1px;'>NOT FINANCIAL ADVICE &nbsp;·&nbsp; " + htmlEscape(time) + " PT</span></td>";
   h += "</tr></table></td></tr>";
 
