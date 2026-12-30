@@ -1,0 +1,1 @@
+{ "name": "pm-trade-desk-market-monitor", "private": true, "scripts": { "test": "node test/monitor.test.js" } }

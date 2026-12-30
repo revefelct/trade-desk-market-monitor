@@ -1,5 +1,7 @@
 # PM Trade Desk Market Monitor
 
+[![tests](https://github.com/revefelct/trade-desk-market-monitor/actions/workflows/ci.yml/badge.svg)](https://github.com/revefelct/trade-desk-market-monitor/actions/workflows/ci.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
+
 A morning market brief for a portfolio manager, written by Claude (with live web search) and emailed to you from a free Google Apps Script. This is the monitor I built for myself. It is also a template: change the settings at the top of the script to plug in your own assets, assumptions, interests and data feeds, and you get the same format back about **your** markets.
 
 ## What lands in your inbox
@@ -40,6 +42,21 @@ dataFeeds: [{ name: "My watchlist", url: "https://example.com/watchlist.csv" }]
 ```
 
 The model also searches the web, so your assumptions and feeds are added on top of live news, not instead of it.
+
+## How it works
+
+```mermaid
+flowchart LR
+  T["Daily trigger"] --> S["SETTINGS<br/>assets, assumptions, feeds"]
+  S --> P["Prompt builder<br/>adapts to market session"]
+  F["Your data feeds"] --> P
+  P --> C["Claude + web search"]
+  C --> N["Normalizer<br/>repairs wrapped lines"]
+  N --> E["HTML email"]
+  E --> G["Your Gmail inbox"]
+```
+
+Two details worth a look. The prompt changes with the clock (premarket, regular hours, after the close) so the note never describes yesterday's close as today's move. And the model's text is run through a normalizer that repairs wrapped bullets before rendering, because models don't always follow "one bullet, one line". `npm test` runs the whole pipeline locally with Google's services faked, so no account or API key is needed.
 
 ## Setup (about 10 minutes)
 

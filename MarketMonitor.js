@@ -710,6 +710,7 @@ function buildEmail(date, time, brief) {
   var macro = buildMacroSection(macroLines);
 
   var h = "";
+  h += "<!-- Reading the source of your own morning email? Good instinct. Fork it: github.com/revefelct/trade-desk-market-monitor -->";
   h += "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;padding:0;-webkit-text-size-adjust:100%;}</style></head>";
   h += "<body style='margin:0;padding:0;background:#E4E0D8;overflow-x:hidden;'>";
   h += "<div style='display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;'>";
